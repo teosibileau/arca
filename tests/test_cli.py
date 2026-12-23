@@ -343,7 +343,9 @@ def test_emitidas_guarda_solo_lo_que_falta_sin_pisar_wsfe(tmp_path):
 def test_balance_por_mes(tmp_path):
     import json
 
-    ctx = _context(tmp_path)
+    padron = Mock()
+    padron.consultar_detalle.return_value = {"categoria_monotributo": "D LOCACIONES"}
+    ctx = _context(tmp_path, padron=padron)
     db.upsert_factura(
         ctx[1],
         punto_venta=2,
@@ -364,7 +366,58 @@ def test_balance_por_mes(tmp_path):
         {"mes": "2026-05", "facturado": 1260000.0, "emitidas": 1, "gastos": 100.5, "recibidas": 1},
         {"mes": "2026-06", "facturado": 0.0, "emitidas": 0, "gastos": 50.0, "recibidas": 1},
     ]
+    padron.consultar_detalle.assert_not_called()
     with patch("arca.cli._context", return_value=ctx):
         result = runner.invoke(app, ["balance", "--desde", "2026-06"])
     assert "2026-05" not in result.output and "2026-06" in result.output
     assert "50.00" in result.output
+
+
+def _balance_con_tope(tmp_path, padron, importe=1260000.0):
+    ctx = _context(tmp_path, padron=padron)
+    db.insert_factura(
+        ctx[1],
+        punto_venta=2,
+        cbte_tipo=11,
+        cbte_nro=1,
+        cuit_receptor=1,
+        importe=importe,
+        concepto=2,
+        cae="X",
+        cae_vto="",
+    )
+    db.upsert_recibida(ctx[1], **_recibida(fecha="2999-01-01"))
+    with patch("arca.cli._context", return_value=ctx):
+        # --desde deja afuera la factura: el tope la cuenta igual.
+        result = runner.invoke(app, ["balance", "--desde", "2999-01"])
+    assert result.exit_code == 0, result.output
+    assert "Total" in result.output
+    return result.output
+
+
+def test_balance_compara_con_el_tope(tmp_path):
+    padron = Mock()
+    padron.consultar_detalle.return_value = {"categoria_monotributo": "D LOCACIONES"}
+    out = _balance_con_tope(tmp_path, padron)
+    assert "categoría D" in out and "$30,628,651.43" in out
+    assert "$1,260,000.00 (4.1%)" in out
+    assert "Te quedan $29,368,651.43" in out
+
+
+def test_balance_avisa_tope_superado(tmp_path):
+    padron = Mock()
+    padron.consultar_detalle.return_value = {"categoria_monotributo": "A LOCACIONES"}
+    out = _balance_con_tope(tmp_path, padron, importe=13_009_410.45)
+    assert "Superaste el tope por $1,000,000.00" in out
+
+
+def test_balance_sin_categoria(tmp_path):
+    padron = Mock()
+    padron.consultar_detalle.return_value = {"categoria_monotributo": None}
+    assert "no informa una categoría" in _balance_con_tope(tmp_path, padron)
+
+
+def test_balance_sobrevive_a_un_padron_caido(tmp_path):
+    padron = Mock()
+    padron.consultar_detalle.side_effect = ConnectionError("sin red")
+    assert "No se pudo consultar tu categoría" in _balance_con_tope(tmp_path, padron)

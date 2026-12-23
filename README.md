@@ -49,7 +49,7 @@ uv run arca padron 30111222333   # tabla con la situación tributaria del CUIT (
 uv run arca recibidas --desde 2026-01-01   # trae de Mis Comprobantes lo que nos emitieron y guarda lo nuevo
 uv run arca historial --recibidas          # comprobantes recibidos guardados localmente
 uv run arca emitidas --desde 2026-01-01    # lo emitido por cualquier punto de venta o medio, completa el historial
-uv run arca balance                        # facturado vs gastos por mes, según el historial local
+uv run arca balance                        # facturado vs gastos por mes y comparación con el tope del monotributo
 ```
 
 `sync` consulta comprobante por comprobante (`FECompConsultar`) desde el último guardado hasta el último autorizado en ARCA, así el historial incluye también lo emitido por otros medios (portal, Facturante, etc.). `--todo` reconsulta desde el 1 y actualiza los ya guardados.
@@ -65,7 +65,7 @@ Las facturas que te emiten a vos no tienen web service: viven en "Mis Comprobant
 - Si el login falla (clave incorrecta, captcha, cambio del portal) queda `data/mcmp_login_error.png` y `.html` con la página en la que se trabó.
 - `--json` en `recibidas` imprime solo los comprobantes nuevos, y en `historial --recibidas` todos, para encadenar con otros scripts.
 - `emitidas` es el espejo (pestaña Emitidos): trae lo facturado por cualquier punto de venta o medio, que `sync` no ve porque solo consulta el punto de venta de web services. Guarda en `facturas` solo lo que falta, sin pisar lo que trajo WSFE (que tiene concepto y vencimiento de CAE; el portal no los da).
-- `balance` cruza ambas tablas por mes. Es tan completo como lo que hayas traído con `emitidas`, `sync` y `recibidas`.
+- `balance` cruza ambas tablas por mes. Es tan completo como lo que hayas traído con `emitidas`, `sync` y `recibidas`. Al final compara lo facturado en los últimos 12 meses (el actual incluido) con el tope de tu categoría de monotributo, que consulta en el padrón. `--desde` no afecta esa cuenta y `--json` no la incluye. Los topes están en `src/arca/monotributo.py` y hay que actualizarlos cuando ARCA los cambia (febrero y agosto).
 
 ## Tests
 
