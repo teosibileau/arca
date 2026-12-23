@@ -72,7 +72,7 @@ commands:
       uv run arca emitidas "$@"
 
   balance:
-    usage: Facturado vs gastos por mes según el historial local (--desde AAAA-MM).
+    usage: Facturado vs gastos por mes según el historial local, y tope del monotributo (--desde AAAA-MM).
     cmd: uv run arca balance "$@"
 
   recibidas:

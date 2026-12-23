@@ -6,7 +6,7 @@ from datetime import date
 import questionary
 import typer
 
-from arca import db
+from arca import db, monotributo
 from arca import mcmp as mcmp_mod
 from arca import padron as padron_mod
 from arca.config import Settings
@@ -217,18 +217,59 @@ def emitidas(
     )
 
 
+def _mostrar_tope(settings, padron, meses: list[dict]) -> None:
+    """Compara lo facturado con el tope. Si el padrón falla, avisa: el balance ya se mostró."""
+    try:
+        descripcion = padron.consultar_detalle(settings.cuit)["categoria_monotributo"]
+    except Exception as e:
+        typer.secho(
+            f"No se pudo consultar tu categoría de monotributo: {e}", fg=typer.colors.YELLOW
+        )
+        return
+    categoria = monotributo.letra_categoria(descripcion)
+    if categoria is None:
+        typer.secho(
+            "El padrón no informa una categoría de monotributo para tu CUIT.",
+            fg=typer.colors.YELLOW,
+        )
+        return
+
+    hoy = date.today()
+    c = monotributo.comparar(meses, categoria, hoy)
+    typer.echo(
+        f"Monotributo categoría {categoria} · tope anual ${c['tope']:,.2f} "
+        f"(vigente desde {monotributo.TOPES_DESDE})"
+    )
+    typer.echo(
+        f"Facturado {c['desde']} a {c['hasta']}: ${c['facturado']:,.2f} ({c['porcentaje']:.1f}%)"
+    )
+    if c["margen"] >= 0:
+        typer.secho(f"Te quedan ${c['margen']:,.2f} hasta el tope.", fg=typer.colors.GREEN)
+    else:
+        typer.secho(f"Superaste el tope por ${-c['margen']:,.2f}.", fg=typer.colors.RED)
+    if hoy > monotributo.TOPES_HASTA:
+        typer.secho(
+            "Los topes pueden estar desactualizados: revisá src/arca/monotributo.py.",
+            fg=typer.colors.YELLOW,
+        )
+
+
 @app.command()
 def balance(
     desde: str | None = typer.Option(None, help="Primer mes a mostrar (AAAA-MM)."),
     as_json: bool = typer.Option(False, "--json", help="Salida en JSON."),
 ):
-    """Facturado vs gastos (recibidas) por mes, según el historial local."""
+    """Facturado vs gastos (recibidas) por mes, según el historial local.
+
+    Compara lo facturado en los últimos 12 meses con el tope de tu categoría de monotributo
+    (se consulta en el padrón; con --json no)."""
     from rich import box
     from rich.console import Console
     from rich.table import Table
 
-    _, conn, _, _ = _context()
-    meses = [m for m in db.totales_por_mes(conn) if desde is None or m["mes"] >= desde]
+    settings, conn, _, padron = _context()
+    todos = db.totales_por_mes(conn)
+    meses = [m for m in todos if desde is None or m["mes"] >= desde]
     if as_json:
         typer.echo(json.dumps(meses, ensure_ascii=False, indent=1))
         return
@@ -253,6 +294,7 @@ def balance(
     tabla.add_section()
     tabla.add_row("Total", f"{tf:,.2f}", f"{tg:,.2f}", f"{tf - tg:,.2f}", "", "", style="bold")
     Console().print(tabla)
+    _mostrar_tope(settings, padron, todos)
 
 
 @app.command()
